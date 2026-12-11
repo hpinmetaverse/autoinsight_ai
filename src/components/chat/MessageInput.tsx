@@ -26,17 +26,10 @@ export const MessageInput = () => {
   const { toast } = useToast();
 
   const handleFileUpload = async (file: File) => {
-    const allowedTypes = [
-      'text/plain',
-      'text/csv',
-      'application/vnd.ms-excel',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    ];
-
-    const allowedExtensions = ['.txt', '.csv', '.xls', '.xlsx'];
+    const allowedExtensions = ['.csv', '.xlsx'];
     const fileExtension = '.' + file.name.split('.').pop()?.toLowerCase();
     
-    if (!allowedTypes.includes(file.type) && !allowedExtensions.includes(fileExtension)) {
+    if (!allowedExtensions.includes(fileExtension)) {
       toast({
         title: 'Invalid file type',
         description: 'Only TXT, CSV, and Excel files are allowed.',
@@ -87,6 +80,15 @@ export const MessageInput = () => {
 
   const sendMessage = async () => {
     if ((!input.trim() && !uploadedFile) || !currentChatId || isLoading) return;
+
+    if (selectedModel === 'Numerical' && !uploadedFile) {
+      toast({
+        title: 'Dataset required',
+        description: 'Upload a CSV or XLSX file to run numerical analysis.',
+        variant: 'destructive',
+      });
+      return;
+    }
 
     const userMessage = input.trim();
     setInput('');
@@ -150,9 +152,21 @@ export const MessageInput = () => {
         });
       }
 
-      if (!res.ok) throw new Error('Failed to fetch AI response');
-
-      const data = await res.json();
+      const responseData: unknown = await res.json().catch(() => null);
+      if (!res.ok) {
+        const detail =
+          responseData !== null &&
+          typeof responseData === 'object' &&
+          'detail' in responseData &&
+          typeof responseData.detail === 'string'
+            ? responseData.detail
+            : `Analysis failed (${res.status})`;
+        throw new Error(detail);
+      }
+      if (responseData === null || typeof responseData !== 'object') {
+        throw new Error('Analysis service returned an invalid response.');
+      }
+      const data = responseData as Record<string, unknown>;
       
       let aiResponseText: string;
       if (selectedModel === 'Numerical') {
@@ -185,10 +199,10 @@ export const MessageInput = () => {
 
       removeFile();
 
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast({
         title: 'Error',
-        description: error.message || 'Failed to send message',
+        description: error instanceof Error ? error.message : 'Failed to send message',
         variant: 'destructive',
       });
       setInput(input);
@@ -265,7 +279,7 @@ export const MessageInput = () => {
               type="file"
               ref={fileInputRef}
               onChange={handleFileInputChange}
-              accept=".csv,.xls,.xlsx"
+              accept=".csv,.xlsx"
               className="hidden"
               disabled={!currentChatId || isLoading}
             />
@@ -373,7 +387,7 @@ export const MessageInput = () => {
         </Card>
 
         <div className="mt-2 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>Supported: .csv, .xls, .xlsx </span>
+          <span>Supported: .csv, .xlsx </span>
           <span className="flex items-center gap-1">
             <Upload className="h-3 w-3" /> Drag & drop files here
           </span>
